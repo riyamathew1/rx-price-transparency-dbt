@@ -1,0 +1,31 @@
+version: 2
+
+models:
+  - name: stg_sdud__quarterly
+    description: >
+      Typed SDUD rows, one per utilization type x state x NDC x year x quarter.
+      Suppressed rows keep NULL amounts. state = 'XX' is the national total; filter it out
+      before summing states.
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [utilization_type, state, ndc_11, year, quarter]
+    columns:
+      - name: utilization_type
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ['FFSU', 'MCOU']
+      - name: quarter
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [1, 2, 3, 4]
+                quote: false
+      - name: ndc_11
+        data_tests:
+          - not_null
+          - is_valid_ndc_11
+      - name: quarter_start_date
+        data_tests:
+          - not_null
