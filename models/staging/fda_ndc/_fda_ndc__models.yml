@@ -10,6 +10,12 @@ models:
         description: FDA product id; joins to stg_fda_ndc__products.
         data_tests:
           - not_null
+          - relationships:
+              arguments:
+                to: ref('stg_fda_ndc__products')
+                field: productid
+              config:
+                severity: warn
       - name: ndc_10_hyphenated
         description: Package NDC exactly as the FDA delivers it, e.g. 0003-0894-21.
         data_tests:
@@ -27,3 +33,19 @@ models:
           - accepted_values:
               arguments:
                 values: ['4-4-2', '5-3-2', '5-4-1']
+  - name: stg_fda_ndc__products
+    description: >
+      FDA NDC Directory products, cleaned. Grain: one row per productid.
+      market_type: ANDA and NDA AUTHORIZED GENERIC = generic; NDA and BLA = brand; everything else = other.
+    columns:
+      - name: productid
+        description: FDA product id; primary key.
+        data_tests:
+          - not_null
+          - unique
+      - name: market_type
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ['generic', 'brand', 'other']

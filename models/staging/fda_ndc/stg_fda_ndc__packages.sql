@@ -53,10 +53,26 @@ renamed as (
         -- descriptive
         trim(packagedescription) as package_description,
         upper(trim(sample_package)) = 'Y' as is_sample_package,
-        upper(trim(ndc_exclude_flag)) as ndc_exclude_flag
+        upper(trim(ndc_exclude_flag)) as ndc_exclude_flag,
+
+        -- dates
+        {{ parse_yyyymmdd_date('startmarketingdate') }} as start_marketing_date,
+        {{ parse_yyyymmdd_date('endmarketingdate') }} as end_marketing_date
 
     from source
 
+),
+
+deduped as (
+
+    -- The FDA lists a few packages twice: identical rows except startmarketingdate
+    -- (original launch + re-launch). Keep the most recent listing per NDC.
+    select * from renamed
+    qualify row_number() over (
+            partition by ndc_10_hyphenated
+            order by start_marketing_date desc
+        ) = 1
+
 )
 
-select * from renamed
+select * from deduped
