@@ -1,0 +1,34 @@
+version: 2
+
+models:
+  - name: stg_cms__negotiated_prices
+    description: "CMS Medicare Drug Price Negotiation Maximum Fair Prices (MFP), cleaned to one row per IPAY year, 11-digit NDC, and effective date."
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+              combination_of_columns:
+              - ipay
+              - ndc_11
+              - mfp_effective_date
+              - mfp_end_date
+    columns:
+      - name: ipay
+        description: "Initial Price Applicability Year (e.g., 2026)."
+        data_tests:
+          - not_null
+      - name: ndc_11
+        description: "11-digit National Drug Code with hyphens removed."
+        data_tests:
+          - not_null
+      - name: mfp_effective_date
+        description: "Date this negotiated price takes effect."
+        data_tests:
+          - not_null
+      - name: drug_name
+        description: "Selected drug name as published by CMS."
+        data_tests:
+          - not_null
+      - name: mfp_per_30_day_supply
+        description: "Negotiated maximum fair price per 30-day equivalent supply in USD."
+        data_tests:
+          - not_null

@@ -94,6 +94,84 @@ models:
       - name: _source_file
       - name: _loaded_at
 
+
+  - name: stg_nadac__first_time_rates
+    description: >
+      First published NADAC for newly surveyed drugs, typed and renamed.
+      Grain: one row per drug_product x as_of_date x package_size
+      (drug_product x as_of_date alone repeats for drugs listed once per package size).
+      No NDC, so later models match this to weekly NADAC by drug name.
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [drug_product, as_of_date, package_size]
+    columns:
+      - name: first_time_rate_id
+        description: Surrogate key on (drug_product, as_of_date, package_size).
+        data_tests:
+          - unique
+          - not_null
+      - name: drug_product
+        description: >
+          Drug name, strength and dosage form as written by CMS. Garbled hyphens
+          (U+201A U+00C4 U+00EA) are replaced with '-'.
+        data_tests:
+          - not_null
+      - name: as_of_date
+        description: Date this first-time rate was published.
+        data_tests:
+          - not_null
+      - name: package_size
+        description: Package size as text. 'Multiple' when the rate covers several package sizes.
+        data_tests:
+          - not_null
+      - name: package_size_value
+        description: package_size as a number; null when package_size is 'Multiple'.
+      - name: indication
+        description: Short description of what the drug treats.
+      - name: drug_class
+        description: Legend (prescription), OTC, or Multiple.
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [Legend, OTC, Multiple]
+      - name: pricing_unit
+        description: EA (each), ML (milliliter) or GM (gram).
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [EA, ML, GM]
+      - name: nadac_rate
+        description: First NADAC per pricing unit, in dollars.
+        data_tests:
+          - not_null
+      - name: active_ndc_count
+        description: >
+          Number of active NDCs in the rate group that are on the Covered Outpatient Drug file.
+      - name: primary_reason_code
+        description: Why the drug got a first-time NADAC. 'New On COD File' is folded into 'New on COD File'.
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values:
+                  - First Time Enough Qualifying Observations
+                  - New Drug/New Generic
+                  - New on COD File
+                  - New Strength or Dose Form
+                  - New or Changed Package Size
+                  - Rx to OTC
+      - name: rate_setting_class
+        description: Generic or Brand. The truncated 'Generi' is corrected to 'Generic'.
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [Generic, Brand]
+      - name: _source_file
+      - name: _loaded_at
+
 unit_tests:
   - name: test_stg_nadac__weekly_parses_and_pads
     description: >
