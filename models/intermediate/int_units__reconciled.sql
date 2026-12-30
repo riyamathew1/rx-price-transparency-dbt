@@ -117,22 +117,22 @@ package_text as (
             when nd.nadac_pricing_unit = 'ML'
                 and f.package_description like '% mL in %'
                 then reverse(split_part(reverse(
-                    split_part(f.package_description, ' mL in ', 1)
-                ), ' ', 1))
+                        split_part(f.package_description, ' mL in ', 1)
+                    ), ' ', 1))
             when nd.nadac_pricing_unit = 'ML'
                 and f.package_description like '% L in %'
                 then reverse(split_part(reverse(
-                    split_part(f.package_description, ' L in ', 1)
-                ), ' ', 1))
+                        split_part(f.package_description, ' L in ', 1)
+                    ), ' ', 1))
             when nd.nadac_pricing_unit = 'GM'
                 and f.package_description like '% g in %'
                 then reverse(split_part(reverse(
-                    split_part(f.package_description, ' g in ', 1)
-                ), ' ', 1))
+                        split_part(f.package_description, ' g in ', 1)
+                    ), ' ', 1))
         end as package_qty_text,
         nd.nadac_pricing_unit = 'ML'
-            and f.package_description not like '% mL in %'
-            and f.package_description like '% L in %' as package_qty_in_liters
+        and f.package_description not like '% mL in %'
+        and f.package_description like '% L in %' as package_qty_in_liters
     from ndcs as n
     left join nadac as nd on n.ndc_11 = nd.ndc_11
     left join sdud_national as s on n.ndc_11 = s.ndc_11
@@ -144,12 +144,12 @@ measured as (
 
     select
         package_text.*,
-        sdud_units_reimbursed
-            / nullif(sdud_prescriptions, 0) as implied_units_per_rx,
+        package_text.sdud_units_reimbursed
+        / nullif(package_text.sdud_prescriptions, 0) as implied_units_per_rx,
         case
-            when package_qty_in_liters
-                then 1000 * try_cast(package_qty_text as decimal(18, 4))
-            else try_cast(package_qty_text as decimal(18, 4))
+            when package_text.package_qty_in_liters
+                then 1000 * try_cast(package_text.package_qty_text as decimal(18, 4))
+            else try_cast(package_text.package_qty_text as decimal(18, 4))
         end as fda_package_qty
     from package_text
 
@@ -160,10 +160,10 @@ classified as (
     select
         measured.*,
         coalesce(
-            nadac_pricing_unit in ('ML', 'GM')
-            and fda_package_qty >= 5
-            and implied_units_per_rx <= 3
-            and implied_units_per_rx < 0.5 * fda_package_qty,
+            measured.nadac_pricing_unit in ('ML', 'GM')
+            and measured.fda_package_qty >= 5
+            and measured.implied_units_per_rx <= 3
+            and measured.implied_units_per_rx < 0.5 * measured.fda_package_qty,
             false
         ) as is_container_count_pattern
     from measured
@@ -201,7 +201,8 @@ select
         when implied_units_per_rx is null
             then 'no usable SDUD national utilization'
         when nadac_pricing_unit = 'EA'
-            then 'NADAC prices per each; SDUD units per prescription checked, no disagreement rule applies'
+            then 'NADAC prices per each; SDUD units per prescription checked, '
+                || 'no disagreement rule applies'
         when fda_package_qty is null
             then 'FDA package description gives no mL or g quantity for this NDC'
         when is_container_count_pattern

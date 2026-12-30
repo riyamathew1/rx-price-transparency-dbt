@@ -9,5 +9,5 @@ select
     type_of_update
 from {{ ref('stg_cms__negotiated_prices') }}
 where mfp_end_date is not null
-  and mfp_end_date < mfp_effective_date
-  and mfp_end_date <> dateadd(day, -1, mfp_effective_date)
+    and mfp_end_date < mfp_effective_date
+    and mfp_end_date <> {{ dbt.dateadd('day', -1, 'mfp_effective_date') }}

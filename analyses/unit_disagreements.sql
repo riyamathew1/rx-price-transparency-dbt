@@ -29,7 +29,7 @@ select
     sum(coalesce(sdud_national_dollars, 0)) as sdud_national_dollars
 from dev_intermediate.int_units__reconciled
 group by unit_check_status, unit_check_reason, nadac_pricing_unit
-order by unit_check_status, sdud_national_dollars desc;
+order by unit_check_status asc, sdud_national_dollars desc;
 
 -- 3. NDCs flagged suspicious, largest SDUD dollars first.
 --    implied_units_per_rx near 1 to 3, while fda_package_qty is 5 or more,
