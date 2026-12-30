@@ -1,9 +1,14 @@
-{#- TODO (Week 2, Tue Nov 24, PLAN.md): custom generic test `exactly_one_current_row`
-    Goal: Fail keys with zero or more than one current row.
-    A generic test is a SELECT that returns the FAILING rows (zero rows = pass).
-    Done when: Applied to fct_nadac_price_history.
-    Then use it in YAML:  data_tests: [{exactly_one_current_row: {arguments: {...}}}]
+{#- Week 2, Tue Nov 24 (PLAN.md): custom generic test exactly_one_current_row.
+    Fails for any key (for example ndc_11) that has zero current rows or more than one.
+    A generic test is a SELECT that returns the FAILING rows, so zero rows = pass.
 -#}
-{% test exactly_one_current_row(model, partition_by, current_flag) %}
-    {{ exceptions.raise_compiler_error('TODO: implement the exactly_one_current_row test (PLAN.md)') }}
+{% test exactly_one_current_row(model, partition_by, current_flag='is_current') %}
+
+select
+    {{ partition_by }} as key_value,
+    sum(case when {{ current_flag }} then 1 else 0 end) as current_row_count
+from {{ model }}
+group by {{ partition_by }}
+having sum(case when {{ current_flag }} then 1 else 0 end) <> 1
+
 {% endtest %}

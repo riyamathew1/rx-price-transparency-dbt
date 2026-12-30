@@ -1,19 +1,81 @@
-# TODO (Week 1, Tue Nov 17 and Week 2, Mon Nov 23, PLAN.md): unit tests (dbt 1.8+).
-# See the worked example in models/staging/nadac/_nadac__models.yml (test_stg_nadac__weekly_parses_and_pads).
+# Unit tests (dbt 1.8+). See the worked example in
+# models/staging/nadac/_nadac__models.yml (test_stg_nadac__weekly_parses_and_pads).
 #
-# Definition of done
-#   [ ] normalize_ndc_to_11: one input row per layout (4-4-2, 5-3-2, 5-4-1), an 11-digit value,
-#       a null and a malformed value, tested through stg_fda_ndc__packages
-#   [ ] int_nadac__price_changes: 4 weekly rows with the same rate + 1 change -> 2 output rows
-#   [ ] fct_nadac_price_history: valid_to of row 1 equals valid_from of row 2; last row is_current
-#
-# unit_tests:
-#   - name: test_ndc_normalization_layouts
-#     model: stg_fda_ndc__packages
-#     given:
-#       - input: source('fda_ndc', 'package')
-#         rows:
-#           - {ndcpackagecode: "0093-5056-98"}
-#     expect:
-#       rows:
-#         - {ndc_11: "TODO"}
+# Week 2, Mon Nov 23 and Tue Nov 24 (PLAN.md).
+
+unit_tests:
+  - name: test_int_nadac__price_changes_collapses_repeated_weeks
+    description: 4 weekly rows with the same rate + 1 change -> 2 output rows.
+    model: int_nadac__price_changes
+    given:
+      - input: ref('stg_nadac__weekly')
+        rows:
+          - {ndc_11: "00093505698", as_of_date: 2026-01-07, effective_date: 2025-12-17, nadac_per_unit: 0.02546, ndc_description: "ATORVASTATIN 10 MG TABLET", pricing_unit: "EA", _source_file: "nadac_2026.csv"}
+          - {ndc_11: "00093505698", as_of_date: 2026-01-14, effective_date: 2025-12-17, nadac_per_unit: 0.02546, ndc_description: "ATORVASTATIN 10 MG TABLET", pricing_unit: "EA", _source_file: "nadac_2026.csv"}
+          - {ndc_11: "00093505698", as_of_date: 2026-01-21, effective_date: 2025-12-17, nadac_per_unit: 0.02546, ndc_description: "ATORVASTATIN 10 MG TABLET", pricing_unit: "EA", _source_file: "nadac_2026.csv"}
+          - {ndc_11: "00093505698", as_of_date: 2026-01-28, effective_date: 2025-12-17, nadac_per_unit: 0.02546, ndc_description: "ATORVASTATIN 10 MG TABLET", pricing_unit: "EA", _source_file: "nadac_2026.csv"}
+          - {ndc_11: "00093505698", as_of_date: 2026-02-04, effective_date: 2026-02-04, nadac_per_unit: 0.02600, ndc_description: "ATORVASTATIN 10 MG TABLET", pricing_unit: "EA", _source_file: "nadac_2026.csv"}
+    expect:
+      rows:
+        - {ndc_11: "00093505698", effective_date: 2025-12-17, nadac_per_unit: 0.02546, first_seen_as_of_date: 2026-01-07, last_seen_as_of_date: 2026-01-28, weeks_published: 4, is_correction: false, is_future_effective: false}
+        - {ndc_11: "00093505698", effective_date: 2026-02-04, nadac_per_unit: 0.02600, first_seen_as_of_date: 2026-02-04, last_seen_as_of_date: 2026-02-04, weeks_published: 1, is_correction: false, is_future_effective: false}
+
+  - name: test_int_nadac__price_changes_flags_correction_and_future_rate
+    description: >
+      A correction (same effective_date, new price) is a new row flagged is_correction.
+      A rate published before its effective_date is flagged is_future_effective.
+      A rate that comes back after being withdrawn starts a new run.
+    model: int_nadac__price_changes
+    given:
+      - input: ref('stg_nadac__weekly')
+        rows:
+          - {ndc_11: "51167054831", as_of_date: 2026-07-01, effective_date: 2026-07-01, nadac_per_unit: 14.83860, ndc_description: "CORRECTION EXAMPLE", pricing_unit: "EA", _source_file: "nadac_2026.csv"}
+          - {ndc_11: "51167054831", as_of_date: 2026-07-08, effective_date: 2026-07-01, nadac_per_unit: 15.41300, ndc_description: "CORRECTION EXAMPLE", pricing_unit: "EA", _source_file: "nadac_2026.csv"}
+          - {ndc_11: "51167054831", as_of_date: 2026-07-15, effective_date: 2026-07-01, nadac_per_unit: 15.41300, ndc_description: "CORRECTION EXAMPLE", pricing_unit: "EA", _source_file: "nadac_2026.csv"}
+          - {ndc_11: "00002245780", as_of_date: 2026-02-18, effective_date: 2026-02-18, nadac_per_unit: 525.88893, ndc_description: "WITHDRAWAL EXAMPLE", pricing_unit: "EA", _source_file: "nadac_2026.csv"}
+          - {ndc_11: "00002245780", as_of_date: 2026-02-25, effective_date: 2026-03-01, nadac_per_unit: 541.66560, ndc_description: "WITHDRAWAL EXAMPLE", pricing_unit: "EA", _source_file: "nadac_2026.csv"}
+          - {ndc_11: "00002245780", as_of_date: 2026-03-04, effective_date: 2026-02-18, nadac_per_unit: 525.88893, ndc_description: "WITHDRAWAL EXAMPLE", pricing_unit: "EA", _source_file: "nadac_2026.csv"}
+          - {ndc_11: "00002245780", as_of_date: 2026-03-11, effective_date: 2026-02-18, nadac_per_unit: 525.88893, ndc_description: "WITHDRAWAL EXAMPLE", pricing_unit: "EA", _source_file: "nadac_2026.csv"}
+    expect:
+      rows:
+        - {ndc_11: "00002245780", effective_date: 2026-02-18, nadac_per_unit: 525.88893, first_seen_as_of_date: 2026-02-18, last_seen_as_of_date: 2026-02-18, weeks_published: 1, is_correction: false, is_future_effective: false}
+        - {ndc_11: "00002245780", effective_date: 2026-03-01, nadac_per_unit: 541.66560, first_seen_as_of_date: 2026-02-25, last_seen_as_of_date: 2026-02-25, weeks_published: 1, is_correction: false, is_future_effective: true}
+        - {ndc_11: "00002245780", effective_date: 2026-02-18, nadac_per_unit: 525.88893, first_seen_as_of_date: 2026-03-04, last_seen_as_of_date: 2026-03-11, weeks_published: 2, is_correction: false, is_future_effective: false}
+        - {ndc_11: "51167054831", effective_date: 2026-07-01, nadac_per_unit: 14.83860, first_seen_as_of_date: 2026-07-01, last_seen_as_of_date: 2026-07-01, weeks_published: 1, is_correction: false, is_future_effective: false}
+        - {ndc_11: "51167054831", effective_date: 2026-07-01, nadac_per_unit: 15.41300, first_seen_as_of_date: 2026-07-08, last_seen_as_of_date: 2026-07-15, weeks_published: 2, is_correction: true, is_future_effective: false}
+
+  - name: test_fct_nadac_price_history_valid_windows
+    description: valid_to of row 1 equals valid_from of row 2; last row is_current.
+    model: fct_nadac_price_history
+    given:
+      - input: ref('int_nadac__price_changes')
+        rows:
+          - {ndc_11: "00093505698", effective_date: 2025-12-17, nadac_per_unit: 0.02546, first_seen_as_of_date: 2026-01-07, last_seen_as_of_date: 2026-01-14, weeks_published: 2, is_correction: false, is_future_effective: false, ndc_description: "ATORVASTATIN 10 MG TABLET", pricing_unit: "EA"}
+          - {ndc_11: "00093505698", effective_date: 2026-01-21, nadac_per_unit: 0.02577, first_seen_as_of_date: 2026-01-21, last_seen_as_of_date: 2026-02-11, weeks_published: 4, is_correction: false, is_future_effective: false, ndc_description: "ATORVASTATIN 10 MG TABLET", pricing_unit: "EA"}
+          - {ndc_11: "00093505698", effective_date: 2026-02-18, nadac_per_unit: 0.02543, first_seen_as_of_date: 2026-02-18, last_seen_as_of_date: 2026-02-25, weeks_published: 2, is_correction: false, is_future_effective: false, ndc_description: "ATORVASTATIN 10 MG TABLET", pricing_unit: "EA"}
+    expect:
+      rows:
+        - {ndc_11: "00093505698", nadac_per_unit: 0.02546, valid_from: 2025-12-17, valid_to: 2026-01-21, known_from: 2026-01-07, known_to: 2026-01-21, is_current: false, is_superseded: false}
+        - {ndc_11: "00093505698", nadac_per_unit: 0.02577, valid_from: 2026-01-21, valid_to: 2026-02-18, known_from: 2026-01-21, known_to: 2026-02-18, is_current: false, is_superseded: false}
+        - {ndc_11: "00093505698", nadac_per_unit: 0.02543, valid_from: 2026-02-18, valid_to: null, known_from: 2026-02-18, known_to: null, is_current: true, is_superseded: false}
+
+  - name: test_fct_nadac_price_history_correction_and_withdrawal
+    description: >
+      A corrected price and a withdrawn future rate stay in the table as superseded
+      rows with closed knowledge windows, and the price that replaced them is believed.
+    model: fct_nadac_price_history
+    given:
+      - input: ref('int_nadac__price_changes')
+        rows:
+          - {ndc_11: "51167054831", effective_date: 2026-07-01, nadac_per_unit: 14.83860, first_seen_as_of_date: 2026-07-01, last_seen_as_of_date: 2026-07-01, weeks_published: 1, is_correction: false, is_future_effective: false, ndc_description: "CORRECTION EXAMPLE", pricing_unit: "EA"}
+          - {ndc_11: "51167054831", effective_date: 2026-07-01, nadac_per_unit: 15.41300, first_seen_as_of_date: 2026-07-08, last_seen_as_of_date: 2026-07-15, weeks_published: 2, is_correction: true, is_future_effective: false, ndc_description: "CORRECTION EXAMPLE", pricing_unit: "EA"}
+          - {ndc_11: "00002245780", effective_date: 2026-02-18, nadac_per_unit: 525.88893, first_seen_as_of_date: 2026-02-18, last_seen_as_of_date: 2026-02-18, weeks_published: 1, is_correction: false, is_future_effective: false, ndc_description: "WITHDRAWAL EXAMPLE", pricing_unit: "EA"}
+          - {ndc_11: "00002245780", effective_date: 2026-03-01, nadac_per_unit: 541.66560, first_seen_as_of_date: 2026-02-25, last_seen_as_of_date: 2026-02-25, weeks_published: 1, is_correction: false, is_future_effective: true, ndc_description: "WITHDRAWAL EXAMPLE", pricing_unit: "EA"}
+          - {ndc_11: "00002245780", effective_date: 2026-02-18, nadac_per_unit: 525.88893, first_seen_as_of_date: 2026-03-04, last_seen_as_of_date: 2026-03-11, weeks_published: 2, is_correction: false, is_future_effective: false, ndc_description: "WITHDRAWAL EXAMPLE", pricing_unit: "EA"}
+    expect:
+      rows:
+        - {ndc_11: "00002245780", nadac_per_unit: 525.88893, valid_from: 2026-02-18, valid_to: 2026-02-18, known_from: 2026-02-18, known_to: 2026-02-25, is_current: false, is_superseded: true}
+        - {ndc_11: "00002245780", nadac_per_unit: 541.66560, valid_from: 2026-03-01, valid_to: 2026-03-01, known_from: 2026-02-25, known_to: 2026-03-04, is_current: false, is_superseded: true}
+        - {ndc_11: "00002245780", nadac_per_unit: 525.88893, valid_from: 2026-02-18, valid_to: null, known_from: 2026-03-04, known_to: null, is_current: true, is_superseded: false}
+        - {ndc_11: "51167054831", nadac_per_unit: 14.83860, valid_from: 2026-07-01, valid_to: 2026-07-01, known_from: 2026-07-01, known_to: 2026-07-08, is_current: false, is_superseded: true}
+        - {ndc_11: "51167054831", nadac_per_unit: 15.41300, valid_from: 2026-07-01, valid_to: null, known_from: 2026-07-08, known_to: null, is_current: true, is_superseded: false}
