@@ -1,28 +1,64 @@
--- ============================================================================
--- TODO: fct_medicaid_utilization (incremental merge)
--- When:  Week 2, Fri Nov 27 (see PLAN.md)
--- ============================================================================
--- Goal
---   Medicaid utilization facts that absorb restatements.
+-- Week 2, Fri Nov 27 (PLAN.md): Medicaid utilization fact that absorbs restatements.
 --
 -- Grain:  utilization_type x state x ndc_11 x year x quarter
--- Inputs:
---   - int_sdud__restated
---   - dim_drug
--- Materialization: incremental, incremental_strategy='merge', unique_key = the grain, CONTRACT enforced
+--         (state 'XX' is the national total and is kept, flagged by is_national_total,
+--         so state rows and the national row can be reconciled in one table)
+-- Input:  int_sdud__restated (latest file per year only)
+-- Materialization: incremental, merge on the grain, contract enforced.
 --
--- Definition of done
---   [ ] A restated row updates in place (no duplicates) on an incremental run: proven with the fixture trick from int_sdud__restated.
---   [ ] Reconciliation test: sum of state rows ~= the XX national row per NDC-quarter (tolerance you justify).
---   [ ] Contract enforced; national total rows excluded or flagged.
+-- Why merge: when CMS restates a year, the same key comes back with new amounts.
+-- merge updates the existing row when the key is already in the table and inserts
+-- it when it is new, so a restatement changes rows in place and never duplicates
+-- them. append would add a second copy of every restated key.
 --
--- Hints
---   * dbt-duckdb supports merge too, so you can test it locally before Snowflake.
+-- Every run reads the whole latest version of each year. That is deliberate: a
+-- restatement can change any row of a year, so there is no date cutoff that is
+-- safe to skip. The merge is what makes the rerun cheap to reason about.
 --
--- To start: delete `enabled=false` below, write the SQL, add a YAML entry with
--- description, tests (and a contract where noted), then `dbt build -s <this model>+`.
--- ============================================================================
+-- Limitation: merge never deletes. If a restated file drops a key entirely, the
+-- old row stays in this table until a full refresh
+-- (dbt build --full-refresh --select fct_medicaid_utilization).
 
-{{ config(enabled=false, materialized='incremental', incremental_strategy='merge') }}
+{{
+    config(
+        materialized='incremental',
+        incremental_strategy='merge',
+        unique_key=['utilization_type', 'state', 'ndc_11', 'year', 'quarter'],
+        on_schema_change='fail',
+    )
+}}
 
-select 1 as todo_replace_me
+with
+
+restated as (
+
+    select * from {{ ref('int_sdud__restated') }}
+
+),
+
+final as (
+
+    select
+        {{ dbt_utils.generate_surrogate_key([
+            'utilization_type', 'state', 'ndc_11', 'year', 'quarter'
+        ]) }} as medicaid_utilization_id,
+        utilization_type,
+        state,
+        ndc_11,
+        year,
+        quarter,
+        cast(quarter_start_date as date) as quarter_start_date,
+        product_name,
+        is_suppressed,
+        is_national_total,
+        units_reimbursed,
+        number_of_prescriptions,
+        total_amount_reimbursed,
+        medicaid_amount_reimbursed,
+        non_medicaid_amount_reimbursed,
+        _source_file
+    from restated
+
+)
+
+select * from final

@@ -220,3 +220,43 @@ models:
         description: EA, ML or GM.
       - name: _source_file
         description: Source file of the weekly rows, for example nadac_2026.csv.
+
+  - name: int_sdud__restated
+    description: >
+      SDUD rows with restatements resolved: when more than one loaded file covers the
+      same year, only the rows from the newest file for that year are kept.
+      The newest file is the one with the latest _loaded_at for that year; if two files
+      were loaded at the same moment, the file name that sorts last wins.
+      The choice is per file and year, so a key that the newer file dropped is dropped here too.
+      Grain: one row per utilization_type x state x ndc_11 x year x quarter.
+      state = 'XX' is the national total (is_national_total); suppressed rows keep NULL amounts.
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [utilization_type, state, ndc_11, year, quarter]
+    columns:
+      - name: utilization_type
+        description: FFSU (fee for service) or MCOU (managed care).
+        data_tests:
+          - not_null
+      - name: state
+        description: Two-letter state code; XX is the national total.
+        data_tests:
+          - not_null
+      - name: ndc_11
+        description: 11-digit NDC (5-4-2), text with leading zeros.
+        data_tests:
+          - not_null
+          - is_valid_ndc_11
+      - name: year
+        description: Utilization year.
+        data_tests:
+          - not_null
+      - name: quarter
+        description: Utilization quarter, 1 to 4.
+        data_tests:
+          - not_null
+      - name: _source_file
+        description: The file this row came from, i.e. the newest file loaded for this year.
+        data_tests:
+          - not_null

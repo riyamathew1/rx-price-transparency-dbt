@@ -153,3 +153,118 @@ models:
         data_type: bigint
         data_tests:
           - not_null
+
+  - name: fct_medicaid_utilization
+    description: >
+      Medicaid utilization facts from SDUD, one row per utilization_type x state x
+      ndc_11 x year x quarter, built from int_sdud__restated so each year comes from
+      its newest file only. state = 'XX' is the national total and is kept, flagged
+      with is_national_total, so filter it out (or keep only it) before summing.
+      Suppressed rows (fewer than 11 prescriptions) keep NULL amounts, never 0.
+      Incremental with incremental_strategy = merge on the grain: when CMS restates a
+      year, the restated rows update in place instead of being added again.
+      Merge never deletes, so a key dropped by a restated file stays until a full refresh.
+      Amounts are before manufacturer rebates and include dispensing fees.
+    config:
+      contract:
+        enforced: true
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [utilization_type, state, ndc_11, year, quarter]
+    columns:
+      - name: medicaid_utilization_id
+        description: Surrogate key on (utilization_type, state, ndc_11, year, quarter).
+        data_type: varchar
+        data_tests:
+          - unique
+          - not_null
+        constraints:
+          - type: not_null
+      - name: utilization_type
+        description: FFSU (fee for service) or MCOU (managed care).
+        data_type: varchar
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ['FFSU', 'MCOU']
+        constraints:
+          - type: not_null
+      - name: state
+        description: Two-letter state code; XX is the national total.
+        data_type: varchar
+        data_tests:
+          - not_null
+        constraints:
+          - type: not_null
+      - name: ndc_11
+        description: 11-digit NDC (5-4-2), text with leading zeros.
+        data_type: varchar
+        data_tests:
+          - not_null
+          - is_valid_ndc_11
+        constraints:
+          - type: not_null
+      - name: year
+        description: Utilization year.
+        data_type: integer
+        data_tests:
+          - not_null
+        constraints:
+          - type: not_null
+      - name: quarter
+        description: Utilization quarter, 1 to 4.
+        data_type: integer
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [1, 2, 3, 4]
+                quote: false
+        constraints:
+          - type: not_null
+      - name: quarter_start_date
+        description: First day of the quarter.
+        data_type: date
+        data_tests:
+          - not_null
+        constraints:
+          - type: not_null
+      - name: product_name
+        description: Product name as written in SDUD.
+        data_type: varchar
+      - name: is_suppressed
+        description: True when CMS suppressed this row (fewer than 11 prescriptions); amounts are NULL.
+        data_type: boolean
+        data_tests:
+          - not_null
+        constraints:
+          - type: not_null
+      - name: is_national_total
+        description: True when state = 'XX', the national total. Do not add these rows to state rows.
+        data_type: boolean
+        data_tests:
+          - not_null
+        constraints:
+          - type: not_null
+      - name: units_reimbursed
+        description: Units reimbursed, in the NCPDP billing unit (EA, ML or GM). NULL when suppressed.
+        data_type: numeric(18, 3)
+      - name: number_of_prescriptions
+        description: Number of prescriptions. NULL when suppressed.
+        data_type: integer
+      - name: total_amount_reimbursed
+        description: Total reimbursed, before rebates, including dispensing fees. NULL when suppressed.
+        data_type: numeric(18, 2)
+      - name: medicaid_amount_reimbursed
+        description: Amount paid by Medicaid. NULL when suppressed.
+        data_type: numeric(18, 2)
+      - name: non_medicaid_amount_reimbursed
+        description: Amount paid by non-Medicaid sources. NULL when suppressed.
+        data_type: numeric(18, 2)
+      - name: _source_file
+        description: The SDUD file this row came from (the newest file loaded for its year).
+        data_type: varchar
+        data_tests:
+          - not_null

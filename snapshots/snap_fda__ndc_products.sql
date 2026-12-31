@@ -1,30 +1,64 @@
--- ============================================================================
--- TODO: snap_fda__ndc_products (dbt snapshot, SCD2)
--- When:  Week 2, Wed Nov 25 (see PLAN.md)
--- ============================================================================
--- Goal
---   Capture changes in FDA product attributes over time (names, marketing category, end dates).
+-- Week 2, Wed Nov 25 (PLAN.md): snapshot of FDA product attributes (SCD Type 2).
 --
--- Grain:  productid x dbt_valid_from
--- Inputs:
---   - stg_fda_ndc__products
--- Materialization: snapshot
+-- The FDA republishes the NDC Directory every day as a full replacement, so the raw
+-- table only ever holds today's attributes. This snapshot compares each run with the
+-- previous one and keeps a new version whenever a checked attribute changes.
 --
--- Definition of done
---   [ ] strategy='check' on the attributes you care about (list them and say why).
---   [ ] Run it on two different days' FDA downloads and show at least one changed product.
---   [ ] Explain in the README how this differs from fct_nadac_price_history (observed vs reconstructed history).
---
--- Hints
---   * dbt 1.9+ snapshot configs: unique_key, strategy, check_cols, hard_deletes.
---
--- To start: delete `enabled=false` below, write the SQL, add a YAML entry with
--- description, tests (and a contract where noted), then `dbt build -s <this model>+`.
--- ============================================================================
+-- Grain:      one row per productid per version (productid x dbt_valid_from)
+-- unique_key: productid. It is unique in the directory; product_ndc is not
+--             (1,166 product_ndc values repeat in the Nov 14, 2026 file).
+-- strategy:   check, because the FDA file has no reliable "last updated" column.
+-- check_cols: the descriptive attributes below. listing_record_certified_through is
+--             left out on purpose: it only moves forward when a labeler renews its
+--             yearly listing certification (4,916 products moved from 2026-12-31 to
+--             2027-12-31 between the Nov 14 and Dec 6, 2026 files), which says nothing
+--             about the drug itself.
+-- hard_deletes: invalidate. A product that disappears from the directory (delisted)
+--             gets its current version closed, so "current" means "listed today".
+--             4,470 products left the directory between Nov 14 and Dec 6, 2026.
+
 {% snapshot snap_fda__ndc_products %}
 
-{{ config(enabled=false, unique_key='todo', strategy='check', check_cols='all') }}
+    {{
+        config(
+            unique_key='productid',
+            strategy='check',
+            check_cols=[
+                'product_ndc',
+                'product_type',
+                'brand_name',
+                'generic_name',
+                'dosage_form',
+                'route',
+                'labeler_name',
+                'substance_name',
+                'strength',
+                'strength_unit',
+                'marketing_category',
+                'start_marketing_date',
+                'end_marketing_date',
+            ],
+            hard_deletes='invalidate',
+        )
+    }}
 
-select 1 as todo
+    select
+        productid,
+        product_ndc,
+        product_type,
+        brand_name,
+        generic_name,
+        dosage_form,
+        route,
+        labeler_name,
+        substance_name,
+        strength,
+        strength_unit,
+        marketing_category,
+        market_type,
+        is_generic,
+        start_marketing_date,
+        end_marketing_date
+    from {{ ref('stg_fda_ndc__products') }}
 
 {% endsnapshot %}

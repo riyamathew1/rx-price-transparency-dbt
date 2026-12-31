@@ -79,3 +79,34 @@ unit_tests:
         - {ndc_11: "00002245780", nadac_per_unit: 525.88893, valid_from: 2026-02-18, valid_to: null, known_from: 2026-03-04, known_to: null, is_current: true, is_superseded: false}
         - {ndc_11: "51167054831", nadac_per_unit: 14.83860, valid_from: 2026-07-01, valid_to: 2026-07-01, known_from: 2026-07-01, known_to: 2026-07-08, is_current: false, is_superseded: true}
         - {ndc_11: "51167054831", nadac_per_unit: 15.41300, valid_from: 2026-07-01, valid_to: null, known_from: 2026-07-08, known_to: null, is_current: true, is_superseded: false}
+
+  - name: test_int_sdud__restated_newer_file_wins_for_the_same_year
+    description: >
+      Two files cover 2024: the newer one (loaded later) wins, even for a key it
+      dropped. A 2025 row from its own file is kept.
+    model: int_sdud__restated
+    given:
+      - input: ref('stg_sdud__quarterly')
+        rows:
+          - {utilization_type: "FFSU", state: "NY", ndc_11: "00003089421", year: 2024, quarter: 1, number_of_prescriptions: 100, is_suppressed: false, is_national_total: false, _source_file: "sdud_2024.csv", _loaded_at: "2026-11-14 10:00:00"}
+          - {utilization_type: "FFSU", state: "NJ", ndc_11: "00003089421", year: 2024, quarter: 1, number_of_prescriptions: 50, is_suppressed: false, is_national_total: false, _source_file: "sdud_2024.csv", _loaded_at: "2026-11-14 10:00:00"}
+          - {utilization_type: "FFSU", state: "NY", ndc_11: "00003089421", year: 2024, quarter: 1, number_of_prescriptions: 120, is_suppressed: false, is_national_total: false, _source_file: "sdud_2024_restated.csv", _loaded_at: "2026-12-31 10:00:00"}
+          - {utilization_type: "FFSU", state: "NY", ndc_11: "00003089421", year: 2025, quarter: 1, number_of_prescriptions: 90, is_suppressed: false, is_national_total: false, _source_file: "sdud_2025.csv", _loaded_at: "2026-11-14 10:00:00"}
+    expect:
+      rows:
+        - {utilization_type: "FFSU", state: "NY", ndc_11: "00003089421", year: 2024, quarter: 1, number_of_prescriptions: 120, _source_file: "sdud_2024_restated.csv"}
+        - {utilization_type: "FFSU", state: "NY", ndc_11: "00003089421", year: 2025, quarter: 1, number_of_prescriptions: 90, _source_file: "sdud_2025.csv"}
+
+  - name: test_int_sdud__restated_file_name_breaks_loaded_at_ties
+    description: >
+      When both files were loaded at the same moment, the file name that sorts last
+      wins (sdud_2024_restated.csv after sdud_2024.csv).
+    model: int_sdud__restated
+    given:
+      - input: ref('stg_sdud__quarterly')
+        rows:
+          - {utilization_type: "MCOU", state: "TX", ndc_11: "00093505698", year: 2024, quarter: 2, number_of_prescriptions: 40, is_suppressed: false, is_national_total: false, _source_file: "sdud_2024.csv", _loaded_at: "2026-12-31 10:00:00"}
+          - {utilization_type: "MCOU", state: "TX", ndc_11: "00093505698", year: 2024, quarter: 2, number_of_prescriptions: 44, is_suppressed: false, is_national_total: false, _source_file: "sdud_2024_restated.csv", _loaded_at: "2026-12-31 10:00:00"}
+    expect:
+      rows:
+        - {utilization_type: "MCOU", state: "TX", ndc_11: "00093505698", year: 2024, quarter: 2, number_of_prescriptions: 44, _source_file: "sdud_2024_restated.csv"}
