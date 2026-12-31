@@ -1,0 +1,150 @@
+version: 2
+
+models:
+  - name: int_ndc__normalized
+    description: >
+      One conformed row per 11-digit package NDC seen in any source (NADAC weekly, SDUD,
+      FDA NDC Directory packages, CMS negotiated prices), with flags for which sources
+      contain it and FDA product attributes where the FDA lists the package.
+      Grain: one row per ndc_11.
+      Some NDCs never match the FDA because the directory lists currently marketed
+      packages; NDCs that were delisted or discontinued can still appear in NADAC or SDUD.
+      That is a finding, not a bug.
+    columns:
+      - name: ndc_11
+        description: 11-digit NDC (5-4-2), text with leading zeros.
+        data_tests:
+          - unique
+          - not_null
+          - is_valid_ndc_11
+      - name: in_nadac
+        description: True when the NDC appears in stg_nadac__weekly.
+        data_tests:
+          - not_null
+      - name: in_sdud
+        description: True when the NDC appears in stg_sdud__quarterly.
+        data_tests:
+          - not_null
+      - name: in_fda
+        description: True when the NDC appears in stg_fda_ndc__packages.
+        data_tests:
+          - not_null
+      - name: is_mfp_selected_drug
+        description: >
+          True when the NDC appears in stg_cms__negotiated_prices (a Medicare negotiated-price
+          NDC). NDCs listed only as 'Deselection Determination' are not flagged, because
+          staging drops those rows.
+        data_tests:
+          - not_null
+      - name: source_count
+        description: How many of the four sources contain this NDC (1 to 4).
+        data_tests:
+          - dbt_expectations.expect_column_values_to_be_between:
+              arguments:
+                min_value: 1
+                max_value: 4
+      - name: market_type
+        description: FDA brand / generic / other, from stg_fda_ndc__products. Null when not in the FDA.
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [generic, brand, other]
+              config:
+                where: "market_type is not null"
+
+  - name: int_units__reconciled
+    description: >
+      Checks whether SDUD units_reimbursed are counted in the same unit that NADAC
+      prices in (EA = each, ML = milliliter, GM = gram), and flags NDCs where SDUD
+      looks like it counts containers (vials, kits) instead of mL or grams.
+      Grain: one row per ndc_11 that appears in NADAC weekly or in SDUD.
+      implied_units_per_rx = SDUD units_reimbursed / number_of_prescriptions over the
+      national total rows (state XX, FFSU and MCOU), excluding suppressed rows.
+      fda_package_qty = the quantity of one container in the NADAC pricing unit, read
+      from the FDA package description (for example '100 mL in 1 BOTTLE' gives 100;
+      '4 L in 1 JUG' gives 4000). Outer carton or case counts are ignored, because a
+      pharmacy dispenses from one bottle, tube or vial.
+      Nothing is corrected here. Downstream models exclude suspicious NDCs with a
+      documented filter.
+
+      unit_check_status rule:
+      suspicious = NADAC pricing unit is ML or GM, fda_package_qty is at least 5,
+      implied_units_per_rx is at most 3, and implied_units_per_rx is less than half of
+      fda_package_qty. A prescription of about 1 to 3 units from a container that holds
+      5 or more mL or grams means SDUD is counting containers, not the NADAC unit.
+      The "at most 3" condition keeps partial fills of large bottles out: prednisolone
+      15 mg/5 mL in a 480 mL bottle averages about 39 mL per prescription, which is mL.
+      The "at least 5" condition keeps small containers out: a 1 mL syringe billed as
+      1 unit looks the same whether the unit is the syringe or the mL.
+      ok = NADAC pricing unit is EA and SDUD has national utilization (no EA case was
+      found where SDUD units per prescription point to a different unit), or the
+      pricing unit is ML or GM, the package quantity could be read, and the suspicious
+      rule is not met.
+      unknown = the NDC is not in NADAC (no pricing unit), or SDUD has no usable
+      national utilization, or the pricing unit is ML or GM but the FDA package
+      description gives no mL or g quantity. Inhalers are the main case: the FDA lists
+      actuations ('120 AEROSOL in 1 CANISTER'), not grams. NDCs missing from the FDA
+      directory are unknown for the same reason.
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [ndc_11]
+    columns:
+      - name: ndc_11
+        description: 11-digit NDC (5-4-2), text with leading zeros.
+        data_tests:
+          - unique
+          - not_null
+          - is_valid_ndc_11
+      - name: nadac_description
+        description: Drug name as written in NADAC. Null when the NDC is not in NADAC.
+      - name: nadac_pricing_unit
+        description: NADAC pricing unit, EA, ML or GM. Null when the NDC is not in NADAC.
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [EA, ML, GM]
+              config:
+                where: "nadac_pricing_unit is not null"
+      - name: pricing_unit_count
+        description: How many distinct pricing units NADAC lists for this NDC. Expected to be 1.
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [1]
+              quote: false
+              config:
+                where: "pricing_unit_count is not null"
+      - name: dosage_form
+        description: FDA dosage form, from int_ndc__normalized. Null when not in the FDA.
+      - name: package_description
+        description: FDA package description, from int_ndc__normalized. Null when not in the FDA.
+      - name: sdud_units_reimbursed
+        description: SDUD units reimbursed, national total rows, excluding suppressed rows.
+      - name: sdud_prescriptions
+        description: SDUD number of prescriptions, national total rows, excluding suppressed rows.
+      - name: sdud_national_dollars
+        description: >
+          SDUD total amount reimbursed on national total rows (state XX), excluding
+          suppressed rows. Used to measure the dollar share of each unit_check_status.
+      - name: implied_units_per_rx
+        description: sdud_units_reimbursed / sdud_prescriptions.
+      - name: fda_package_qty
+        description: >
+          Quantity of one container in the NADAC pricing unit, parsed from the FDA
+          package description. Only filled for ML and GM. Null when the description
+          has no mL, L or g quantity, or the NDC is not in the FDA.
+      - name: units_per_rx_to_package_ratio
+        description: implied_units_per_rx / fda_package_qty.
+      - name: unit_check_status
+        description: >
+          ok, suspicious or unknown. See the model description for the rule.
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [ok, suspicious, unknown]
+      - name: unit_check_reason
+        description: Short explanation of why the NDC got its unit_check_status.
+        data_tests:
+          - not_null
