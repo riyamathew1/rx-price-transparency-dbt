@@ -71,8 +71,10 @@ renamed as (
             "cast(year || '-01-01' as date)"
         ) }} as quarter_start_date,
 
-        -- lineage
-        _source_file
+        -- lineage: which file the row came from, and when it was loaded.
+        -- int_sdud__restated uses both to decide which file is newer.
+        _source_file,
+        _loaded_at
 
     from source
 

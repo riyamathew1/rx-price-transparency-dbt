@@ -142,3 +142,45 @@ models/intermediate, models/marts/{core,analytics}       analyses/    event stud
 snapshots/         dbt snapshots                         notebooks/   statistics (TODO)
 PLAN.md            4-week build plan with definitions of done
 ```
+## History: observed vs reconstructed (draft, Week 2)
+
+This project keeps two kinds of history, and they are not the same.
+
+**Reconstructed history: `fct_nadac_price_history`.** Every NADAC row carries an `effective_date`
+(when the price applied) and an `as_of_date` (the weekly file that published it). Because the
+published files keep those dates, the whole price history can be rebuilt from files downloaded
+today, including corrections CMS made later. The history exists before we started looking.
+
+**Observed history: `snap_fda__ndc_products`.** The FDA republishes the NDC Directory every day as a
+full replacement, and the file has no dates that say when an attribute changed. A dbt snapshot
+compares each run with the previous one and stores a new version when a checked attribute changes.
+`dbt_valid_from` and `dbt_valid_to` are the times the snapshot saw a version, not the times the FDA
+changed it. So this history only starts at the first snapshot run, and a change is dated to the
+first run after it happened.
+
+Snapshot choices: `unique_key` is `productid` (unique in the directory, unlike `product_ndc`).
+`strategy='check'` compares 13 descriptive attributes. `listing_record_certified_through` is not
+checked, because it only moves when a labeler renews its yearly listing certification: 4,916
+products moved from 2026-12-31 to 2027-12-31 between the Nov 14 and Dec 6, 2026 files, and no other
+attribute changed. `hard_deletes='invalidate'` closes the current version of a product that leaves
+the directory (4,470 products left between those two files, and 4,917 were added).
+
+## SDUD restatements and reconciliation (draft, Week 2)
+
+CMS restates SDUD by republishing a whole year as a new file. `int_sdud__restated` keeps, for each
+year, only the rows from the newest loaded file for that year. `fct_medicaid_utilization` is
+incremental with `merge` on its grain, so restated rows are updated in place instead of duplicated.
+Merge never deletes: a key that a restated file drops stays in the table until a full refresh.
+
+**Reconciliation tolerance.** For each utilization type x NDC x year x quarter, the prescriptions
+reported by the states are compared with the national total row (`XX`). They do not always match,
+because CMS suppresses (blanks out) any state row with fewer than 11 prescriptions, while those
+prescriptions still count in the national total. So the states can add up to less than `XX`, but
+never to more. Each suppressed state row hides between 1 and 10 prescriptions, so the test allows a
+shortfall of at most 10 x (number of suppressed state rows) and fails if the states exceed `XX`.
+Groups whose national row is suppressed are skipped. Prescriptions are used because the suppression
+rule is defined on prescriptions.
+
+Checked on the full files (DuckDB, Dec 31, 2026): 0 failures in SDUD 2024 (320,216 groups, 238,525
+with a visible national row) and 0 in SDUD 2025 (320,609 groups). The largest shortfall was 162
+prescriptions, with 33 suppressed states.

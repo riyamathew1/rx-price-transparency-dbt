@@ -148,3 +148,115 @@ models:
         description: Short explanation of why the NDC got its unit_check_status.
         data_tests:
           - not_null
+
+  - name: int_nadac__price_changes
+    description: >
+      Weekly NADAC rows collapsed into price changes with gaps and islands.
+      CMS republishes the same rate every Wednesday until it changes, so this model
+      keeps one row per consecutive run of the same (ndc_11, effective_date, nadac_per_unit),
+      with the first and last as_of_date on which that run was published.
+      Grain: one row per ndc_11 per consecutive run, keyed by (ndc_11, first_seen_as_of_date).
+      Corrections (same effective_date republished with a different price) are kept as
+      separate rows and flagged with is_correction. Rates published before their
+      effective_date (36 rows in the 2026 file) are kept and flagged with is_future_effective.
+      A rate that CMS withdrew and later published again gets one row per run.
+
+      Row counts on the local full NADAC files (DuckDB, Dec 30, 2026):
+      1,358,735 weekly rows in the 2026 file collapse to 321,642 price-change rows
+      (about 24% of the weekly rows). All loaded files together: 1,398,735 weekly rows
+      collapse to 361,631 price-change rows. The 2024 and 2025 files loaded locally are
+      20,000-row samples with one week each.
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [ndc_11, first_seen_as_of_date]
+      - dbt_utils.expression_is_true:
+          arguments:
+            expression: "first_seen_as_of_date <= last_seen_as_of_date"
+    columns:
+      - name: nadac_price_change_id
+        description: Surrogate key on (ndc_11, first_seen_as_of_date).
+        data_tests:
+          - unique
+          - not_null
+      - name: ndc_11
+        description: 11-digit NDC (5-4-2), text with leading zeros.
+        data_tests:
+          - not_null
+          - is_valid_ndc_11
+      - name: effective_date
+        description: Date this rate became effective (valid time).
+        data_tests:
+          - not_null
+      - name: nadac_per_unit
+        description: NADAC price per pricing unit, in dollars.
+        data_tests:
+          - not_null
+      - name: first_seen_as_of_date
+        description: First weekly publication (as_of_date) in which this run appeared.
+        data_tests:
+          - not_null
+      - name: last_seen_as_of_date
+        description: Last weekly publication (as_of_date) in which this run appeared.
+        data_tests:
+          - not_null
+      - name: weeks_published
+        description: Number of weekly rows in this run.
+        data_tests:
+          - not_null
+      - name: is_correction
+        description: >
+          True when this run has the same effective_date as the previous run for the NDC
+          but a different price, meaning CMS corrected a rate it had already published.
+        data_tests:
+          - not_null
+      - name: is_future_effective
+        description: True when effective_date is after the first as_of_date that published it.
+        data_tests:
+          - not_null
+      - name: ndc_description
+        description: Drug name as written in NADAC, from the rows in this run.
+      - name: pricing_unit
+        description: EA, ML or GM.
+      - name: _source_file
+        description: Source file of the weekly rows, for example nadac_2026.csv.
+
+  - name: int_sdud__restated
+    description: >
+      SDUD rows with restatements resolved: when more than one loaded file covers the
+      same year, only the rows from the newest file for that year are kept.
+      The newest file is the one with the latest _loaded_at for that year; if two files
+      were loaded at the same moment, the file name that sorts last wins.
+      The choice is per file and year, so a key that the newer file dropped is dropped here too.
+      Grain: one row per utilization_type x state x ndc_11 x year x quarter.
+      state = 'XX' is the national total (is_national_total); suppressed rows keep NULL amounts.
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [utilization_type, state, ndc_11, year, quarter]
+    columns:
+      - name: utilization_type
+        description: FFSU (fee for service) or MCOU (managed care).
+        data_tests:
+          - not_null
+      - name: state
+        description: Two-letter state code; XX is the national total.
+        data_tests:
+          - not_null
+      - name: ndc_11
+        description: 11-digit NDC (5-4-2), text with leading zeros.
+        data_tests:
+          - not_null
+          - is_valid_ndc_11
+      - name: year
+        description: Utilization year.
+        data_tests:
+          - not_null
+      - name: quarter
+        description: Utilization quarter, 1 to 4.
+        data_tests:
+          - not_null
+      - name: _source_file
+        description: The file this row came from, i.e. the newest file loaded for this year.
+        data_tests:
+          - not_null
